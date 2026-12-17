@@ -357,5 +357,19 @@
     "ga4": {
       "measurementId": "G-NHC5CN295F"
     }
-  }
+  },
+  "redirects": [
+    {
+      "source": "/academy/tutorials/re-ranking",
+      "destination": "/academy/tutorials/reranking"
+    },
+    {
+      "source": "/sdks/python/quickstart",
+      "destination": "/home/quickstart/quickstart"
+    },
+    {
+      "source": "/sdks/javascript/quickstart",
+      "destination": "/home/quickstart/quickstart"
+    }
+  ]
 }
