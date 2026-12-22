@@ -5,7 +5,7 @@ description: "Use Actian VectorAI DB as a vector store in LlamaIndex for buildin
 
 [LlamaIndex](https://www.llamaindex.ai/) is a data framework for building LLM applications over external data. It provides tools for ingesting, structuring, and querying data, making it straightforward to connect large language models with diverse data sources.
 
-Actian VectorAI DB integrates with LlamaIndex as a vector store through the `llama-index-vector-stores-actian-vectorai` package. This integration supports all standard LlamaIndex vector store operations, including adding nodes, similarity search, metadata filtering, and both synchronous and asynchronous workflows.
+Actian VectorAI DB integrates with LlamaIndex as a vector store through the `llama-index-vector-stores-actian-vectorai` package. This integration supports standard LlamaIndex vector store operations, including adding nodes, similarity search, metadata filtering, and both synchronous and asynchronous workflows.
 
 ## Installation
 
@@ -23,7 +23,7 @@ pip install llama-index-core llama-index-embeddings-openai
 
 ## Requirements
 
-- Python 3.10–3.12
+- Python 3.10 or later
 - A running Actian VectorAI DB instance (default endpoint: `localhost:6574`)
 
 ## Quickstart
@@ -217,7 +217,7 @@ Metadata filters can be used with `query`, `delete_nodes`, and `adelete_nodes` t
 ### Supported filter operators
 
 | Operator | Description |
-|----------|-------------|
+| --- | --- |
 | `EQ` | Exact match (string or numeric). |
 | `NE` | Not equal. |
 | `GT` / `LT` | Numeric greater/less than. |
@@ -265,7 +265,7 @@ result = vector_store.query(query)
 ## Configuration
 
 | Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
+| --- | --- | --- | --- |
 | `url` | `str` | `"localhost:6574"` | Actian VectorAI DB endpoint (`host:port`). Ignored when explicit clients are provided. |
 | `collection_name` | `str` | `"llama_index_collection"` | Collection to use for storing vectors and metadata. |
 | `dense_vector_name` | `str` | `"llama_index_dense_vector"` | Name of the dense vector field inside the collection. |
@@ -280,7 +280,7 @@ result = vector_store.query(query)
 ## API reference
 
 | Method | Async variant | Description |
-|--------|---------------|-------------|
+| --- | --- | --- |
 | `add()` | `async_add()` | Add nodes to the vector store. |
 | `query()` | `aquery()` | Query the vector store with an embedding. |
 | `delete()` | `adelete()` | Delete nodes by source document ID. |
@@ -296,6 +296,4 @@ result = vector_store.query(query)
 
 ## Next steps
 
-- [LangChain](/docs/integrations/langchain) — Alternative framework for RAG pipelines.
-- [Search](/docs/fundamentals/search/search) — Understand the underlying vector search operations.
-- [Filtering](/docs/fundamentals/filtering/filtering) — Apply metadata conditions to narrow search results.
+- [LlamaIndex package on PyPI](https://pypi.org/project/llama-index-vector-stores-actian-vectorai/) — Feature overview and code examples.
