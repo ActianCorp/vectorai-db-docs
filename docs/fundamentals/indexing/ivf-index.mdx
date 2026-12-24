@@ -1,0 +1,130 @@
+---
+title: "IVF indexes"
+description: "Configure and train an IVF index in VectorAI DB, then tune the search tradeoff with nlist and nprobe."
+---
+
+An inverted file (IVF) index searches a subset of the data for each query. This approach reduces the work required. Unlike the default Hierarchical Navigable Small World (HNSW) index, you must train an IVF index before it can serve queries. IVF is an alternative to HNSW. For an overview of HNSW, flat, and IVF indexes, see [Indexing overview](/docs/fundamentals/indexing/indexing).
+
+## How IVF works
+
+IVF partitions the vector space into `nlist` clusters, also called cells. The server assigns each vector to the cell with the nearest centroid. During a query, VectorAI DB searches the vectors in the `nprobe` cells whose centroids are closest to the query vector instead of scanning the entire collection.
+
+The `nprobe` parameter controls the tradeoff between recall and latency. Increasing `nprobe` searches more cells. This generally improves recall but increases search time. When `nprobe` equals `nlist`, the search examines every cell. With `IVF_FLAT`, this is an exhaustive search over the full-precision vectors. When `nprobe` equals `nlist`, quantized index types also search all cells, but quantization can affect recall.
+
+## IVF index types
+
+VectorAI DB provides three IVF index types. They differ in how they store vectors within each cell and in their accuracy.
+
+| Index type | Vector storage | Accuracy |
+|---|---|---|
+| `INDEX_TYPE_IVF_FLAT` | Full-precision vectors | Highest |
+| `INDEX_TYPE_IVF_SQ` | 8-bit scalar-quantized vectors | High |
+| `INDEX_TYPE_IVF_PQ` | Product-quantized vectors | Lower, even when the search examines every cell |
+
+Set the index type with the `index_type` argument when creating a collection. The other `IndexType` values are `INDEX_TYPE_AUTO`, `INDEX_TYPE_FLAT`, and `INDEX_TYPE_HNSW`. For details about the scalar and product quantization used by `IVF_SQ` and `IVF_PQ`, see [Quantization](/docs/fundamentals/indexing/quantization).
+
+## IVF parameters
+
+- `nlist` sets the number of cells that the index uses to partition the vectors. Configure it with `IvfConfigDiff`. Increasing `nlist` creates smaller cells, which can make each probe cheaper. However, you may need to probe more cells to maintain recall.
+- `nprobe` sets the number of cells to search for each query. Set a collection-level default with `IvfConfigDiff`, or override it for a single query with `SearchParams(ivf_nprobe=...)`. Higher values generally improve recall but increase search time.
+
+## Train an IVF index
+
+Train an IVF index before using it to serve queries. Training calculates the cell centroids from the vectors in the collection, so insert data before calling `optimize`.
+
+1. Create a collection with an IVF index type.
+2. Insert your vectors.
+3. Call `client.vde.optimize("my_ivf_collection", wait=True)` to train the index and wait for training to finish.
+4. Search the collection.
+
+If you search before training finishes, the server returns a `FAILED_PRECONDITION` error with the message `index is not trained; call optimize before search`.
+
+You can search points inserted after training without retraining. However, the centroids reflect the data used to train the index. Calling `optimize` on an already-trained index does not retrain it. To recompute the centroids after adding a large amount of data or when its distribution changes, rebuild the index:
+
+```python
+client.vde.rebuild_index("my_ivf_collection", wait=True)
+```
+
+The server sets the training sample size based on `nlist`. You cannot configure it separately.
+
+## Create and search an IVF collection
+
+This example creates an `IVF_FLAT` collection, trains the index, and searches with a per-query `nprobe` override. Replace `embeddings` and `query_vector` with values from your app.
+
+<CodeGroup>
+```python Python
+from actian_vectorai import (
+    VectorAIClient,
+    VectorParams,
+    Distance,
+    PointStruct,
+    IvfConfigDiff,
+    SearchParams,
+)
+from actian_vectorai.models.enums import IndexType
+
+with VectorAIClient("localhost:6574") as client:
+    # Create the collection with an IVF index.
+    client.collections.create(
+        "my_ivf_collection",
+        vectors_config=VectorParams(size=384, distance=Distance.Cosine),
+        index_type=IndexType.INDEX_TYPE_IVF_FLAT,
+        ivf_config=IvfConfigDiff(
+            nlist=32,
+            nprobe=4,
+        ),
+    )
+
+    # Insert vectors.
+    points = [
+        PointStruct(id=i, vector=embedding, payload={"source": "example"})
+        for i, embedding in enumerate(embeddings)
+    ]
+    client.points.upsert("my_ivf_collection", points)
+
+    # Train the index and wait for the build to finish.
+    client.vde.optimize("my_ivf_collection", wait=True, wait_timeout=300)
+
+    # Search with a per-query nprobe override.
+    results = client.points.search(
+        "my_ivf_collection",
+        vector=query_vector,
+        limit=10,
+        params=SearchParams(ivf_nprobe=16),
+    )
+    for result in results:
+        print(f"id={result.id}  score={result.score:.4f}")
+```
+</CodeGroup>
+
+<Note>
+Pass `wait=True` to `optimize` if you plan to search immediately afterward. Without it, the call returns when the server accepts the request, which may be before the build finishes. A search issued before then fails with a not-trained error.
+</Note>
+
+## Effect of `nprobe` on recall
+
+The table shows how `nprobe` affects recall@10 for an index with `nlist=32`. The test used 3,000 randomly generated 64-dimensional vectors and cosine distance. A brute-force search provided the exact ground truth.
+
+| Index type | `nprobe=1` | `nprobe=4` | `nprobe=32` (all cells) |
+|---|---:|---:|---:|
+| `IVF_FLAT` | 0.27 | 0.45 | 1.00 |
+| `IVF_SQ` | 0.27 | 0.45 | 1.00 |
+| `IVF_PQ` | 0.24 | 0.31 | 0.40 |
+
+Your results depend on your data and parameters. Randomly generated vectors lack cluster structure, making them a demanding case for IVF. Real embeddings that cluster well may achieve high recall with a lower `nprobe`.
+
+When the search examined every cell, `IVF_FLAT` and `IVF_SQ` achieved a recall@10 of 1.00. `IVF_PQ` remained below 1.00 because product quantization loses vector detail that searching more cells cannot recover.
+
+## Choose IVF parameters
+
+- Start with `IVF_FLAT` for the highest accuracy. If you need compressed vector representations, consider `IVF_SQ` or `IVF_PQ`, and measure the effect on recall. `IVF_PQ` generally has the largest accuracy tradeoff.
+- Increase `nprobe` until recall meets your target. Higher values generally increase search time.
+- Measure recall against exact results for your data. Use a brute-force search on a representative sample of vectors to establish ground truth.
+- Do not use the index that you evaluate to generate ground truth. This can overstate recall.
+
+## Next steps
+
+- [Indexing overview](/docs/fundamentals/indexing/indexing): compare HNSW, flat, and IVF indexes.
+- [Quantization](/docs/fundamentals/indexing/quantization): learn how quantization affects vector size and recall.
+- [Configure HNSW parameters](/docs/fundamentals/indexing/configure-hnsw-task): set custom index parameters when creating a collection.
+- [Search operations](/docs/fundamentals/search/search): learn how indexing affects query performance.

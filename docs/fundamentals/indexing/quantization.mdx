@@ -1,0 +1,132 @@
+---
+title: "Quantization"
+description: "Configure scalar FP16, scalar Int8, or product quantization in VectorAI DB and evaluate the tradeoff between vector representation size and search accuracy."
+---
+
+Quantization stores each vector in a smaller representation. It can reduce index memory use but may affect search accuracy. Quantization changes vector representation, not index organization. Configure quantization with the `quantization_config` argument when creating a collection. Quantization works with the default HNSW index described in [Indexing overview](/docs/fundamentals/indexing/indexing).
+
+## Quantization types
+
+| Type | Compression ratio | Bytes per 128-dimensional vector | Build step required? |
+|---|---:|---:|---|
+| None (float32) | 1x | 512 | No |
+| Scalar FP16 | 2x | 256 | No |
+| Scalar Int8 | 4x | 128 | Yes |
+| Product | Set by the server | Varies | Yes |
+
+Compression ratios compare the size of the quantized representation with float32. They are not measurements of total memory savings. The server retains the original full-precision vectors, so quantization does not reduce disk usage.
+
+- **Scalar quantization** converts each float32 component to a smaller numeric format. FP16 uses 16-bit floating-point values. Int8 uses 8-bit integers mapped to a per-component range. You can set the optional `quantile` parameter for Int8, for example, `0.99`.
+- **Product quantization** splits each vector into subvectors and replaces each subvector with the index of its nearest entry in a learned codebook. The server sets the compression ratio. The client exposes only the `always_ram` option for this type.
+
+All quantization types accept the `always_ram` option, which requests that the quantized vectors remain in memory.
+
+## Combine quantization with an index type
+
+- **HNSW** supports FP16 scalar, Int8 scalar, and product quantization.
+- **IVF** also supports `quantization_config`. Testing showed that `IVF_FLAT` can use FP16 or Int8 scalar quantization and product quantization. `IVF_SQ` and `IVF_PQ` provide the corresponding storage without `quantization_config`. For more information, see [IVF indexes](/docs/fundamentals/indexing/ivf-index).
+- **Flat** supports FP16. Building the index with Int8 or product quantization fails with an HTTP `503` status. The Int8 error is `Flat SQ rebuild target requires reusable trained quantizer state`; product quantization returns a corresponding `Flat PQ` error. Use HNSW or IVF with Int8 and product quantization.
+
+## Build step for Int8 and product quantization
+
+Int8 scalar quantization uses per-component minimum and maximum values that the server calculates from your data. Product quantization uses centroids learned from your data. The server does not update these values incrementally as points arrive.
+
+After the initial bulk insert, call `optimize` and wait for it to finish. Then call `rebuild_index` and wait for that to finish:
+
+```python
+client.vde.optimize("my_collection", wait=True)
+client.vde.rebuild_index("my_collection", wait=True)
+```
+
+Until both build steps finish, a search against an Int8 or product-quantized collection returns a `FAILED_PRECONDITION` error with the message `index is not trained; call optimize before search`.
+
+<Note>
+Pass `wait=True` to both calls. Wait for `optimize` to finish before calling `rebuild_index`, and wait for the rebuild to finish before searching. If you issue the second build request while the first is still running, the server may treat it as already satisfied and not start it.
+</Note>
+
+`FP16` quantization does not require a build step.
+
+## Create a collection with quantization
+
+This example creates a collection with Int8 scalar quantization, builds the quantizer and index, and searches the collection. Replace `embeddings` and `query_vector` with your data; each embedding must have 384 dimensions.
+
+<CodeGroup>
+```python Python
+from actian_vectorai import (
+    VectorAIClient,
+    VectorParams,
+    Distance,
+    PointStruct,
+)
+from actian_vectorai.models.collections import (
+    QuantizationConfig,
+    ScalarQuantization,
+)
+from actian_vectorai.models.enums import QuantizationType
+
+with VectorAIClient("localhost:6574") as client:
+    client.collections.create(
+        "my_quantized_collection",
+        vectors_config=VectorParams(size=384, distance=Distance.Cosine),
+        quantization_config=QuantizationConfig(
+            scalar=ScalarQuantization(
+                type=QuantizationType.Int8,
+                quantile=0.99,
+                always_ram=True,
+            )
+        ),
+    )
+
+    points = [
+        PointStruct(id=i, vector=embedding)
+        for i, embedding in enumerate(embeddings)
+    ]
+    client.points.upsert("my_quantized_collection", points)
+
+    # Build the quantizer and index before searching.
+    client.vde.optimize("my_quantized_collection", wait=True)
+    client.vde.rebuild_index("my_quantized_collection", wait=True)
+
+    results = client.points.search(
+        "my_quantized_collection",
+        vector=query_vector,
+        limit=10,
+    )
+```
+</CodeGroup>
+
+To configure FP16 or product quantization, use the corresponding field in `QuantizationConfig`:
+
+<CodeGroup>
+```python FP16
+QuantizationConfig(
+    scalar=ScalarQuantization(
+        type=QuantizationType.Fp16,
+        always_ram=True,
+    )
+)
+```
+
+```python Product
+from actian_vectorai.models.collections import (
+    ProductQuantization,
+    QuantizationConfig,
+)
+
+QuantizationConfig(
+    product=ProductQuantization(always_ram=True)
+)
+```
+
+```python Shortcut
+# from_str accepts the strings fp16 and int8.
+QuantizationConfig.from_str("int8", always_ram=True)
+```
+</CodeGroup>
+
+## Next steps
+
+- [Indexing overview](/docs/fundamentals/indexing/indexing): compare HNSW, flat, and IVF indexes.
+- [IVF indexes](/docs/fundamentals/indexing/ivf-index): partition vectors into clusters and tune `nprobe`.
+- [Collections](/docs/fundamentals/collections/collections): create collections with custom index and storage settings.
+- [Search operations](/docs/fundamentals/search/search): learn how indexing affects query performance.
