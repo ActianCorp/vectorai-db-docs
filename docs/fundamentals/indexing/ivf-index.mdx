@@ -1,81 +1,130 @@
 ---
-title: "Indexing overview"
-description: "Explore HNSW, flat, and IVF indexes in VectorAI DB, including tunable parameters, quantization, and tradeoffs in speed, accuracy, and memory use."
+title: "IVF indexes"
+description: "Configure and train an IVF index in VectorAI DB, then tune the search tradeoff with nlist and nprobe."
 ---
 
-Vector indexing organizes embeddings for fast retrieval at scale. VectorAI DB supports three index families: flat, Hierarchical Navigable Small World (HNSW), and inverted file (IVF). Quantization can reduce the memory that the index uses for vector representations.
+An inverted file (IVF) index searches a subset of the data for each query. This approach reduces the work required. Unlike the default Hierarchical Navigable Small World (HNSW) index, you must train an IVF index before it can serve queries. IVF is an alternative to HNSW. For an overview of HNSW, flat, and IVF indexes, see [Indexing overview](/docs/fundamentals/indexing/indexing).
 
-## Index types
+## How IVF works
 
-The HNSW index is the default. VectorAI DB builds it automatically when you create a collection and insert data. HNSW uses approximate nearest neighbor (ANN) search to find neighbors quickly. It trades some recall for speed and scales to large datasets.
+IVF partitions the vector space into `nlist` clusters, also called cells. The server assigns each vector to the cell with the nearest centroid. During a query, VectorAI DB searches the vectors in the `nprobe` cells whose centroids are closest to the query vector instead of scanning the entire collection.
 
-Flat indexing compares every vector with the query using brute-force search. It returns exact nearest neighbors, but its linear time complexity can make it impractical as a collection grows. Use flat indexing for small collections that require exact results.
+The `nprobe` parameter controls the tradeoff between recall and latency. Increasing `nprobe` searches more cells. This generally improves recall but increases search time. When `nprobe` equals `nlist`, the search examines every cell. With `IVF_FLAT`, this is an exhaustive search over the full-precision vectors. When `nprobe` equals `nlist`, quantized index types also search all cells, but quantization can affect recall.
 
-An IVF index partitions vectors into clusters and searches the clusters whose centroids are closest to the query. The `nprobe` parameter controls the tradeoff between recall and latency. Train an IVF index before it can serve queries. VectorAI DB provides three IVF types: `IVF_FLAT`, `IVF_SQ`, and `IVF_PQ`. For more information, see [IVF indexes](/docs/fundamentals/indexing/ivf-index).
+## IVF index types
 
-![Flat index comparing each vector with the query vector](/images/fundamentals/indexing/flat-indexing.png)
+VectorAI DB provides three IVF index types. They differ in how they store vectors within each cell and in their accuracy.
 
-## How HNSW works
+| Index type | Vector storage | Accuracy |
+|---|---|---|
+| `INDEX_TYPE_IVF_FLAT` | Full-precision vectors | Highest |
+| `INDEX_TYPE_IVF_SQ` | 8-bit scalar-quantized vectors | High |
+| `INDEX_TYPE_IVF_PQ` | Product-quantized vectors | Lower, even when the search examines every cell |
 
-HNSW is a graph-based indexing algorithm for high-dimensional vectors. It combines navigable small-world graphs with a layered structure similar to a skip list.
+Set the index type with the `index_type` argument when creating a collection. The other `IndexType` values are `INDEX_TYPE_AUTO`, `INDEX_TYPE_FLAT`, and `INDEX_TYPE_HNSW`. For details about the scalar and product quantization used by `IVF_SQ` and `IVF_PQ`, see [Quantization](/docs/fundamentals/indexing/quantization).
 
-Each layer supports navigation at a different scale. Upper layers provide sparse, long-range connections for fast navigation, while lower layers provide dense, local connections that help find nearby vectors.
+## IVF parameters
 
-![HNSW graph with sparse long-range connections in upper layers and dense local connections in lower layers](/images/fundamentals/indexing/hnsw.png)
+- `nlist` sets the number of cells that the index uses to partition the vectors. Configure it with `IvfConfigDiff`. Increasing `nlist` creates smaller cells, which can make each probe cheaper. However, you may need to probe more cells to maintain recall.
+- `nprobe` sets the number of cells to search for each query. Set a collection-level default with `IvfConfigDiff`, or override it for a single query with `SearchParams(ivf_nprobe=...)`. Higher values generally improve recall but increase search time.
 
-The `hnsw_m` parameter controls the number of bidirectional links per node. VectorAI DB uses a default value of 16, which provides balanced performance for most applications.
+## Train an IVF index
 
-The search moves through the graph from the top layer to the bottom:
+Train an IVF index before using it to serve queries. Training calculates the cell centroids from the vectors in the collection, so insert data before calling `optimize`.
 
-1. Start at an entry point in the top layer.
-2. Follow edges toward closer neighbors.
-3. Move to lower layers to refine the search.
-4. Continue until reaching the bottom layer.
-5. Return the requested number of nearest neighbors.
+1. Create a collection with an IVF index type.
+2. Insert your vectors.
+3. Call `client.vde.optimize("my_ivf_collection", wait=True)` to train the index and wait for training to finish.
+4. Search the collection.
 
-This hierarchy enables fast searches on large datasets. Performance depends on the data distribution and parameter settings.
+If you search before training finishes, the server returns a `FAILED_PRECONDITION` error with the message `index is not trained; call optimize before search`.
 
-## HNSW parameters
+You can search points inserted after training without retraining. However, the centroids reflect the data used to train the index. Calling `optimize` on an already-trained index does not retrain it. To recompute the centroids after adding a large amount of data or when its distribution changes, rebuild the index:
 
-VectorAI DB provides parameters for tuning HNSW index construction and search.
+```python
+client.vde.rebuild_index("my_ivf_collection", wait=True)
+```
 
-### Index construction parameters
+The server sets the training sample size based on `nlist`. You cannot configure it separately.
 
-- `hnsw_m` (default: `16`) sets the number of bidirectional links per node in the graph. Higher values create more connections, which can improve recall but increase memory use. A typical range is `8` to `64`. In the Python SDK, set this parameter as `m` in `HnswConfigDiff`.
+## Create and search an IVF collection
 
-- `hnsw_ef_construct` (default: `200`) sets the number of candidate neighbors considered during index construction. Higher values can improve index quality by exploring more candidates, but they also increase construction time. A typical range is `100` to `500`. In the Python SDK, set this parameter as `ef_construct` in `HnswConfigDiff`.
+This example creates an `IVF_FLAT` collection, trains the index, and searches with a per-query `nprobe` override. Replace `embeddings` and `query_vector` with values from your app.
 
-### Search parameters
+<CodeGroup>
+```python Python
+from actian_vectorai import (
+    VectorAIClient,
+    VectorParams,
+    Distance,
+    PointStruct,
+    IvfConfigDiff,
+    SearchParams,
+)
+from actian_vectorai.models.enums import IndexType
 
-`hnsw_ef_search` (default: `50`) sets the number of candidate neighbors considered during search. Higher values can improve recall but increase search time. A typical range is `50` to `300`.
+with VectorAIClient("localhost:6574") as client:
+    # Create the collection with an IVF index.
+    client.collections.create(
+        "my_ivf_collection",
+        vectors_config=VectorParams(size=384, distance=Distance.Cosine),
+        index_type=IndexType.INDEX_TYPE_IVF_FLAT,
+        ivf_config=IvfConfigDiff(
+            nlist=32,
+            nprobe=4,
+        ),
+    )
 
-## Parameter tradeoffs
+    # Insert vectors.
+    points = [
+        PointStruct(id=i, vector=embedding, payload={"source": "example"})
+        for i, embedding in enumerate(embeddings)
+    ]
+    client.points.upsert("my_ivf_collection", points)
 
-The tradeoffs depend on which parameter you change. Increasing `hnsw_m` can improve recall but uses more memory. Increasing `hnsw_ef_construct` can improve index quality but slow index construction. Increasing `hnsw_ef_search` can improve recall but increase search time. Lower settings can reduce resource use or processing time, but may reduce recall or index quality.
+    # Train the index and wait for the build to finish.
+    client.vde.optimize("my_ivf_collection", wait=True, wait_timeout=300)
 
-The default settings provide a starting point for general-purpose vector search with moderate accuracy requirements. Test custom settings with your data to determine whether they improve performance for your workload.
+    # Search with a per-query nprobe override.
+    results = client.points.search(
+        "my_ivf_collection",
+        vector=query_vector,
+        limit=10,
+        params=SearchParams(ivf_nprobe=16),
+    )
+    for result in results:
+        print(f"id={result.id}  score={result.score:.4f}")
+```
+</CodeGroup>
 
-## Choose an index and a storage option
+<Note>
+Pass `wait=True` to `optimize` if you plan to search immediately afterward. Without it, the call returns when the server accepts the request, which may be before the build finishes. A search issued before then fails with a not-trained error.
+</Note>
 
-Use this table to compare index and quantization options for common search goals.
+## Effect of `nprobe` on recall
 
-| Goal | Recommended approach |
-|---|---|
-| Fast, accurate search with little tuning | HNSW (default) |
-| Exact results on a small collection | Flat index |
-| Tune the recall-latency tradeoff with one parameter | `IVF_FLAT` with `nprobe` |
-| Reduce memory used by vector representations; measure recall | `IVF_SQ` or HNSW with FP16 or Int8 [quantization](/docs/fundamentals/indexing/quantization) |
-| Maximize compression when lower recall is acceptable | `IVF_PQ` or HNSW with product [quantization](/docs/fundamentals/indexing/quantization) |
+The table shows how `nprobe` affects recall@10 for an index with `nlist=32`. The test used 3,000 randomly generated 64-dimensional vectors and cosine distance. A brute-force search provided the exact ground truth.
 
-## Task guides
+| Index type | `nprobe=1` | `nprobe=4` | `nprobe=32` (all cells) |
+|---|---:|---:|---:|
+| `IVF_FLAT` | 0.27 | 0.45 | 1.00 |
+| `IVF_SQ` | 0.27 | 0.45 | 1.00 |
+| `IVF_PQ` | 0.24 | 0.31 | 0.40 |
 
-For step-by-step instructions on setting custom index parameters when creating a collection, see [Configure HNSW parameters](/docs/fundamentals/indexing/configure-hnsw-task).
+Your results depend on your data and parameters. Randomly generated vectors lack cluster structure, making them a demanding case for IVF. Real embeddings that cluster well may achieve high recall with a lower `nprobe`.
+
+When the search examined every cell, `IVF_FLAT` and `IVF_SQ` achieved a recall@10 of 1.00. `IVF_PQ` remained below 1.00 because product quantization loses vector detail that searching more cells cannot recover.
+
+## Choose IVF parameters
+
+- Start with `IVF_FLAT` for the highest accuracy. If you need compressed vector representations, consider `IVF_SQ` or `IVF_PQ`, and measure the effect on recall. `IVF_PQ` generally has the largest accuracy tradeoff.
+- Increase `nprobe` until recall meets your target. Higher values generally increase search time.
+- Measure recall against exact results for your data. Use a brute-force search on a representative sample of vectors to establish ground truth.
+- Do not use the index that you evaluate to generate ground truth. This can overstate recall.
 
 ## Next steps
 
-- [IVF indexes](/docs/fundamentals/indexing/ivf-index): partition vectors into clusters and tune `nprobe`.
+- [Indexing overview](/docs/fundamentals/indexing/indexing): compare HNSW, flat, and IVF indexes.
 - [Quantization](/docs/fundamentals/indexing/quantization): learn how quantization affects vector size and recall.
-- [Collections](/docs/fundamentals/collections/collections): create collections with custom HNSW parameters.
+- [Configure HNSW parameters](/docs/fundamentals/indexing/configure-hnsw-task): set custom index parameters when creating a collection.
 - [Search operations](/docs/fundamentals/search/search): learn how indexing affects query performance.
-- [Distance metrics](/docs/fundamentals/distance-metrics/distance-metrics): choose a metric for comparing vectors.
-- [Vectors](/docs/fundamentals/vectors/vectors): learn about the embeddings being indexed.
