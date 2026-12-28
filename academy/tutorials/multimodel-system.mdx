@@ -3,7 +3,9 @@ title: "Building a multimodel system"
 description: "Work with multiple embedding models in one system"
 ---
 
-This tutorial builds a multimodel search system that stores text and image embeddings in a single Actian VectorAI DB collection, searches each vector space independently, and fuses the results using server-side Reciprocal Rank Fusion (RRF) and client-side Distribution-Based Score Fusion (DBSF). The example uses a product catalog with two embedding models: `all-MiniLM-L6-v2` for text (384-dim) and `clip-ViT-B-32` for images (512-dim).
+This tutorial builds a multimodel search system that stores text and image embeddings in a single Actian VectorAI DB collection. It demonstrates server-side Reciprocal Rank Fusion (RRF) and client-side weighted RRF. The example uses a product catalog with two embedding models: `all-MiniLM-L6-v2` for text (384-dim) and `clip-ViT-B-32` for images (512-dim).
+
+For more information about the SDK's client-side fusion utilities—including RRF and Distribution-Based Score Fusion (DBSF), see [Fusion methods](/docs/fundamentals/hybrid-search/fusion-methods).
 
 ## Architecture overview
 

@@ -9,6 +9,10 @@ VectorAI DB provides two client-side SDK utilities for combining results from mu
 - **Reciprocal Rank Fusion (RRF)** scores each result by its rank position across all result lists. Use it when combining searches with different query vectors or embedding models where raw scores are not directly comparable.
 - **Distribution-Based Score Fusion (DBSF)** normalizes scores based on the statistical distribution of each result set before combining them. Use it when your searches have different score ranges or distributions.
 
+<Tip>
+To fuse results on the server instead, use multistage prefetch with Reciprocal Rank Fusion (`Fusion.RRF`) through `client.points.query()`. For more information, see [Building a multimodel system](/academy/tutorials/multimodel-system#step-7-multistage-prefetch-with-server-side-fusion).
+</Tip>
+
 ## Set up a collection
 
 Run the following setup once before using either fusion method. It creates a collection and inserts 100 sample documents.
