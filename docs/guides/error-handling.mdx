@@ -27,10 +27,10 @@ VectorAI DB uses standard transport status codes and the Python SDK maps them to
 ```python
 from actian_vectorai import (
     CollectionNotFoundError,
-    TimeoutError,
     UnimplementedError,
     VectorAIClient,
     VectorAIError,
+    VectorAITimeoutError,
     get_retry_delay,
     is_retryable,
 )
@@ -44,7 +44,7 @@ with VectorAIClient("localhost:6574") as client:
         print(f"Collection '{error.collection_name}' not found")
     except UnimplementedError as error:
         print(f"Operation '{error.operation}' is not supported by this server")
-    except TimeoutError:
+    except VectorAITimeoutError:
         print("Request timed out; try increasing the per-call timeout")
     except VectorAIError as error:
         if is_retryable(error):
