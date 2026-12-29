@@ -16,10 +16,8 @@ Quantization stores each vector in a smaller representation. It can reduce index
 
 Compression ratios compare the size of the quantized representation with float32. They are not measurements of total memory savings. The server retains the original full-precision vectors, so quantization does not reduce disk usage.
 
-- **Scalar quantization** converts each float32 component to a smaller numeric format. FP16 uses 16-bit floating-point values. Int8 uses 8-bit integers mapped to a per-component range. You can set the optional `quantile` parameter for Int8, for example, `0.99`.
-- **Product quantization** splits each vector into subvectors and replaces each subvector with the index of its nearest entry in a learned codebook. The server sets the compression ratio. The client exposes only the `always_ram` option for this type.
-
-All quantization types accept the `always_ram` option, which requests that the quantized vectors remain in memory.
+- **Scalar quantization** converts each float32 component to a smaller numeric format. FP16 uses 16-bit floating-point values. Int8 uses 8-bit integers mapped to a per-component range.
+- **Product quantization** splits each vector into subvectors and replaces each subvector with the index of its nearest entry in a learned codebook. The server sets the compression ratio.
 
 ## Combine quantization with an index type
 
@@ -71,8 +69,6 @@ with VectorAIClient("localhost:6574") as client:
         quantization_config=QuantizationConfig(
             scalar=ScalarQuantization(
                 type=QuantizationType.Int8,
-                quantile=0.99,
-                always_ram=True,
             )
         ),
     )
@@ -99,10 +95,15 @@ To configure FP16 or product quantization, use the corresponding field in `Quant
 
 <CodeGroup>
 ```python FP16
+from actian_vectorai.models.collections import (
+    QuantizationConfig,
+    ScalarQuantization,
+)
+from actian_vectorai.models.enums import QuantizationType
+
 QuantizationConfig(
     scalar=ScalarQuantization(
         type=QuantizationType.Fp16,
-        always_ram=True,
     )
 )
 ```
@@ -114,15 +115,26 @@ from actian_vectorai.models.collections import (
 )
 
 QuantizationConfig(
-    product=ProductQuantization(always_ram=True)
+    product=ProductQuantization(),
 )
 ```
 
 ```python Shortcut
+from actian_vectorai.models.collections import QuantizationConfig
+
 # from_str accepts the strings fp16 and int8.
-QuantizationConfig.from_str("int8", always_ram=True)
+QuantizationConfig.from_str("int8")
 ```
 </CodeGroup>
+
+## Accuracy and tuning
+
+Quantization uses smaller vector representations, but may lower recall. Before using it in production, test representative queries and compare recall@K with exact search using the same data and distance metric. Track latency too: searching more candidates can improve recall but take longer.
+
+- **Scalar quantization:** FP16 preserves accuracy well. Int8 may reduce recall, depending on your data.
+- **Product quantization:** It compresses vectors further and can have substantially lower recall than scalar quantization.
+- **Self-match:** A vector may not rank first when searched against itself. Check that it appears in the top K rather than requiring it to rank first.
+- **HNSW tuning:** A higher `hnsw_ef` in `SearchParams` searches more of the HNSW graph and may recover some accuracy lost to quantization. Measure recall on your data before and after changing it.
 
 ## Next steps
 
