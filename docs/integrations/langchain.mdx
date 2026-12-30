@@ -120,7 +120,7 @@ results = await store.asimilarity_search("cat", k=2)
 
 ### Async from documents
 
-Use `afrom_documents` to create a vector store asynchronously from LangChain `Document` objects. UUID strings, such as `uuid4().hex`, are recommended for `Document.id`; non-negative integers passed as strings, such as `"42"`, are also valid. Arbitrary strings, such as `"doc1"`, are not valid. Omit the ID to have the integration generate a UUID. Supplied IDs are preserved and can be passed to `adelete` to remove those documents later.
+Use `afrom_documents` to create a vector store asynchronously from LangChain `Document` objects. UUID strings, such as `uuid4().hex`, are recommended for `Document.id`; non-negative integers passed as strings are also valid. Arbitrary strings, such as `"doc1"`, are not valid. Omit the ID to have the integration generate a UUID. Supplied IDs are preserved and can be passed to `adelete` to remove those documents later.
 
 ```python
 from uuid import uuid4
