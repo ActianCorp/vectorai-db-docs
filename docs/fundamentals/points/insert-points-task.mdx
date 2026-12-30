@@ -12,7 +12,7 @@ You need an existing collection. Vectors must match the dimension configured for
 
 ## Insert a single point
 
-The `insert()` method is an alias for `upsert()`. A new ID inserts a new point, while an existing ID updates the point with the new vector and payload.
+Use `upsert()` to insert or update points. It is idempotent by ID: a new ID inserts a point, while an existing ID overwrites it.
 
 <CodeGroup>
 ```python Python
@@ -177,3 +177,9 @@ async function main() {
 main().catch(console.error);
 ```
 </CodeGroup>
+
+For large datasets, use the scale-ready batch upload method:
+
+```python
+client.upload_points(COLLECTION, points, batch_size=256, timeout=60.0)
+```
