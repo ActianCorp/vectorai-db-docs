@@ -128,7 +128,7 @@ If search returns results but they are inaccurate or irrelevant, the issue is us
 
     ```python
     info = client.collections.get_info("my-collection")
-    print(info.config.params.vectors.distance)
+    print(info.config.params.vectors_config.distance)
     # Should match your embedding model's expected metric
     ```
 

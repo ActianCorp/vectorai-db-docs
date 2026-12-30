@@ -144,7 +144,7 @@ query_embedding = openai_client.embeddings.create(
 with VectorAIClient("localhost:6574") as client:
     results = client.points.search(
         COLLECTION,
-        query_vector=query_embedding,  # Query embedding
+        vector=query_embedding,  # Query embedding
         limit=3,  # Number of results
     )
 

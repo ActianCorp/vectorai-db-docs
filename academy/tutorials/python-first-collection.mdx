@@ -275,14 +275,14 @@ async def retrieve_points():
             collection_name,
             ids=[1, 2, 3],
             with_payload=True,
-            with_vector=True
+            with_vectors=True
         )
         
         print("Retrieved points:")
         for point in points:
             print(f"  ID: {point.id}")
             print(f"  Payload: {point.payload}")
-            print(f"  Vector length: {len(point.vector)}")
+            print(f"  Vector length: {len(point.vectors)}")
             print()
 
 asyncio.run(retrieve_points())
@@ -319,7 +319,7 @@ async def update_and_delete():
         print("Updated point 1")
         
         # Delete specific points
-        await client.points.delete(collection_name, point_ids=[5, 6])
+        await client.points.delete(collection_name, ids=[5, 6])
         print("Deleted points 5 and 6")
 
 asyncio.run(update_and_delete())
@@ -341,14 +341,14 @@ async def get_info():
         collection_name = "my_first_collection"
         
         # Get collection configuration
-        info = await client.collections.get(collection_name)
+        info = await client.collections.get_info(collection_name)
         print(f"Collection: {collection_name}")
-        print(f"  Vector size: {info.config.params.vectors.size}")
-        print(f"  Distance: {info.config.params.vectors.distance}")
+        print(f"  Vector size: {info.config.params.vectors_config.size}")
+        print(f"  Distance: {info.config.params.vectors_config.distance}")
         
         # Get point count
         count = await client.points.count(collection_name)
-        print(f"  Points: {count.count}")
+        print(f"  Points: {count}")
 
 asyncio.run(get_info())
 ```
@@ -408,7 +408,7 @@ async def complete_workflow():
         
         # 4. Get info
         count = await client.points.count(collection_name)
-        print(f"4. Collection has {count.count} points")
+        print(f"4. Collection has {count} points")
         
         # 5. Cleanup (optional — uncomment to delete the collection after testing;
         #    leave it commented out if you want to keep the data for later tasks)
