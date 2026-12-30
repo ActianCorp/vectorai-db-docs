@@ -196,7 +196,9 @@
             "group": "Indexing",
             "pages": [
               "docs/fundamentals/indexing/indexing",
-              "docs/fundamentals/indexing/configure-hnsw-task"
+              "docs/fundamentals/indexing/configure-hnsw-task",
+              "docs/fundamentals/indexing/ivf-index",
+              "docs/fundamentals/indexing/quantization"
             ]
           }
         ]

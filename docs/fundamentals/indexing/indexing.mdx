@@ -1,65 +1,81 @@
 ---
 title: "Indexing overview"
-description: "HNSW and flat index types in VectorAI DB, including tunable parameters and tradeoffs between speed, accuracy, and memory."
+description: "Explore HNSW, flat, and IVF indexes in VectorAI DB, including tunable parameters, quantization, and tradeoffs in speed, accuracy, and memory use."
 ---
 
-Vector indexing organizes vector embeddings to enable fast data retrieval at scale. VectorAI DB supports two index types: HNSW and flat.
+Vector indexing organizes embeddings for fast retrieval at scale. VectorAI DB supports three index families: flat, Hierarchical Navigable Small World (HNSW), and inverted file (IVF). Quantization can reduce the memory that the index uses for vector representations.
 
 ## Index types
 
-**HNSW** (Hierarchical Navigable Small World) is the default. VectorAI DB builds an HNSW index automatically when you create a collection and insert data. HNSW uses approximate nearest neighbor (ANN) search, which trades exact precision for speed and scales to large datasets.
+The HNSW index is the default. VectorAI DB builds it automatically when you create a collection and insert data. HNSW uses approximate nearest neighbor (ANN) search to find neighbors quickly. It trades some recall for speed and scales to large datasets.
 
-**Flat** indexing performs exact brute-force search by comparing every vector to the query. It guarantees perfect recall but has linear time complexity, which becomes impractical as collection size grows. Use flat indexing for small collections where exact results are required.
+Flat indexing compares every vector with the query using brute-force search. It returns exact nearest neighbors, but its linear time complexity can make it impractical as a collection grows. Use flat indexing for small collections that require exact results.
 
-![Diagram showing flat indexing where every vector is compared to the query vector one by one](/images/fundamentals/indexing/flat-indexing.png)
+An IVF index partitions vectors into clusters and searches the clusters whose centroids are closest to the query. The `nprobe` parameter controls the tradeoff between recall and latency. Train an IVF index before it can serve queries. VectorAI DB provides three IVF types: `IVF_FLAT`, `IVF_SQ`, and `IVF_PQ`. For more information, see [IVF indexes](/docs/fundamentals/indexing/ivf-index).
+
+![Flat index comparing each vector with the query vector](/images/fundamentals/indexing/flat-indexing.png)
 
 ## How HNSW works
 
-HNSW is a graph-based indexing algorithm designed to efficiently index vectors in high-dimensional space. The algorithm combines navigable small world graphs with a skip-list-style layered structure.
+HNSW is a graph-based indexing algorithm for high-dimensional vectors. It combines navigable small-world graphs with a layered structure similar to a skip list.
 
-This combination creates a multilayer graph where each layer provides different levels of granularity for navigation. Upper layers enable long-range jumps across the graph for rapid exploration, while lower layers provide fine-grained connections for precise neighbor discovery.
+Each layer supports navigation at a different scale. Upper layers provide sparse, long-range connections for fast navigation, while lower layers provide dense, local connections that help find nearby vectors.
 
-![Multi-layer HNSW graph showing upper layers with sparse long-range connections and lower layers with dense local connections](/images/fundamentals/indexing/hnsw.png)
+![HNSW graph with sparse long-range connections in upper layers and dense local connections in lower layers](/images/fundamentals/indexing/hnsw.png)
 
-The `hnsw_m` parameter controls the number of bidirectional links per node in the graph. VectorAI DB uses a default value of 16 for `hnsw_m`, which provides balanced performance for most applications.
+The `hnsw_m` parameter controls the number of bidirectional links per node. VectorAI DB uses a default value of 16, which provides balanced performance for most applications.
 
-The search process traverses the graph from top to bottom.
+The search moves through the graph from the top layer to the bottom:
 
-1. Start at the top layer and find the closest entry point.
-2. Navigate through the graph by following edges to closer neighbors.
-3. Descend to lower layers for increasingly precise results.
+1. Start at an entry point in the top layer.
+2. Follow edges toward closer neighbors.
+3. Move to lower layers to refine the search.
 4. Continue until reaching the bottom layer.
-5. Return the nearest neighbors found based on the number of results you requested.
+5. Return the requested number of nearest neighbors.
 
-This hierarchical approach enables fast query times on large datasets, with performance depending on the data distribution and parameter settings.
+This hierarchy enables fast searches on large datasets. Performance depends on the data distribution and parameter settings.
 
 ## HNSW parameters
 
-VectorAI DB provides tunable parameters that control how the HNSW index behaves during both index construction and search operations.
+VectorAI DB provides parameters for tuning HNSW index construction and search.
 
 ### Index construction parameters
 
-- **hnsw_m** (default 16): Number of bidirectional links per node in the graph. Higher values improve recall by creating more connection paths but increase memory usage. Typical range: 8 to 64. In the Python SDK, this parameter is set as `m` inside `HnswConfigDiff`.
+- `hnsw_m` (default: `16`) sets the number of bidirectional links per node in the graph. Higher values create more connections, which can improve recall but increase memory use. A typical range is `8` to `64`. In the Python SDK, set this parameter as `m` in `HnswConfigDiff`.
 
-- **hnsw_ef_construct** (default 200): Number of neighbors considered during index building. Higher values improve index quality by exploring more candidates but slow construction. Typical range: 100 to 500. In the Python SDK, this parameter is set as `ef_construct` inside `HnswConfigDiff`.
+- `hnsw_ef_construct` (default: `200`) sets the number of candidate neighbors considered during index construction. Higher values can improve index quality by exploring more candidates, but they also increase construction time. A typical range is `100` to `500`. In the Python SDK, set this parameter as `ef_construct` in `HnswConfigDiff`.
 
 ### Search parameters
 
-- **hnsw_ef_search** (default 50): Number of neighbors explored during search. Higher values improve recall by examining more candidates but increase search time. Typical range: 50 to 300.
+`hnsw_ef_search` (default: `50`) sets the number of candidate neighbors considered during search. Higher values can improve recall but increase search time. A typical range is `50` to `300`.
 
 ## Parameter tradeoffs
 
-Higher parameter values improve accuracy at the cost of increased memory usage, slower index construction, and longer search times. Lower values prioritize speed and memory efficiency but can reduce recall.
+The tradeoffs depend on which parameter you change. Increasing `hnsw_m` can improve recall but uses more memory. Increasing `hnsw_ef_construct` can improve index quality but slow index construction. Increasing `hnsw_ef_search` can improve recall but increase search time. Lower settings can reduce resource use or processing time, but may reduce recall or index quality.
 
-The defaults work for general-purpose vector search with moderate accuracy requirements. Test with your data to determine if custom parameters provide improvements.
+The default settings provide a starting point for general-purpose vector search with moderate accuracy requirements. Test custom settings with your data to determine whether they improve performance for your workload.
+
+## Choose an index and a storage option
+
+Use this table to compare index and quantization options for common search goals.
+
+| Goal | Recommended approach |
+|---|---|
+| Fast, accurate search with little tuning | HNSW (default) |
+| Exact results on a small collection | Flat index |
+| Tune the recall-latency tradeoff with one parameter | `IVF_FLAT` with `nprobe` |
+| Reduce memory used by vector representations; measure recall | `IVF_SQ` or HNSW with FP16 or Int8 [quantization](/docs/fundamentals/indexing/quantization) |
+| Maximize compression when lower recall is acceptable | `IVF_PQ` or HNSW with product [quantization](/docs/fundamentals/indexing/quantization) |
 
 ## Task guides
 
-See [Configure HNSW parameters](/docs/fundamentals/indexing/configure-hnsw-task) for step-by-step instructions on setting custom index parameters when creating a collection.
+For step-by-step instructions on setting custom index parameters when creating a collection, see [Configure HNSW parameters](/docs/fundamentals/indexing/configure-hnsw-task).
 
 ## Next steps
 
-- [Collections](/docs/fundamentals/collections/collections) — Create collections with custom HNSW parameters.
-- [Search operations](/docs/fundamentals/search/search) — Understand how indexing affects query performance.
-- [Distance metrics](/docs/fundamentals/distance-metrics/distance-metrics) — Choose the right similarity measure.
-- [Vectors](/docs/fundamentals/vectors/vectors) — Understand the embeddings being indexed.
+- [IVF indexes](/docs/fundamentals/indexing/ivf-index): partition vectors into clusters and tune `nprobe`.
+- [Quantization](/docs/fundamentals/indexing/quantization): learn how quantization affects vector size and recall.
+- [Collections](/docs/fundamentals/collections/collections): create collections with custom HNSW parameters.
+- [Search operations](/docs/fundamentals/search/search): learn how indexing affects query performance.
+- [Distance metrics](/docs/fundamentals/distance-metrics/distance-metrics): choose a metric for comparing vectors.
+- [Vectors](/docs/fundamentals/vectors/vectors): learn about the embeddings being indexed.
