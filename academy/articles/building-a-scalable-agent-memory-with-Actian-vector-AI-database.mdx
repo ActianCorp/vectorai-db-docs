@@ -1,9 +1,9 @@
 ---
 title: "AI legal contract intelligence agent"
-description: "Build an AI-powered legal contract analysis system using Actian VectorAI DB with cross-collection lookup, payload-sorted retrieval, connection pooling, and quantization-aware search."
+description: "Build an AI-powered legal contract analysis system using Actian VectorAI DB with cross-collection lookup, payload-sorted retrieval, and connection pooling."
 ---
 
-In this tutorial, you build an AI legal contract intelligence agent that uses Actian VectorAI DB. The agent maintains two collections — one for individual clauses and one for full contract summaries — and demonstrates a range of advanced database features: cross-collection lookup, payload-sorted retrieval, connection pooling, durability tuning, quantization-aware search, and strict deletion.
+In this tutorial, you build an AI legal contract intelligence agent that uses Actian VectorAI DB. The agent maintains two collections — one for individual clauses and one for full contract summaries — and demonstrates a range of advanced database features: cross-collection lookup, payload-sorted retrieval, connection pooling, durability tuning, and strict deletion.
 
 Legal teams deal with thousands of contracts — vendor agreements, NDAs, employment contracts, licensing terms, partnership deals — spread across business units, jurisdictions, and time periods. When a new contract arrives for review, the fundamental question is: how does this compare to what has been signed before?
 
@@ -75,7 +75,7 @@ The following steps build the agent end-to-end: setting up collections with cust
 
 ### Step 1: Import dependencies and configure
 
-The first step imports all required types, including connection pooling types, WAL and optimizer configs, quantization search params, rebuild management types, `OrderBy`, and alternative distance metrics. It also sets the server address, collection names, and loads the embedding model. Running this block prints the active server address, collection names, and embedding model so the rest of the steps can be verified against a known configuration.
+The first step imports all required types, including connection pooling types, WAL and optimizer configs, rebuild management types, `OrderBy`, and alternative distance metrics. It also sets the server address, collection names, and loads the embedding model. Running this block prints the active server address, collection names, and embedding model so the rest of the steps can be verified against a known configuration.
 
 ```python
 import asyncio
@@ -95,8 +95,6 @@ from actian_vectorai import (
     FloatIndexParams,
     PointStruct,
     PrefetchQuery,
-    SearchParams,
-    QuantizationSearchParams,  # quantization-aware search control
     VectorParams,
     OrderBy,              # payload-field-sorted retrieval
     Direction,            # sort direction (Asc / Desc)
@@ -135,7 +133,7 @@ print(f"Clause collection: {CLAUSE_COLLECTION}")
 print(f"Contract collection: {CONTRACT_COLLECTION}")
 print(f"Embedding model: {EMBED_MODEL} ({EMBED_DIM}-dim)")
 ```
-This block imports all required SDK types — including connection pooling, WAL and optimizer configuration, quantization search parameters, rebuild management types, `OrderBy`, and alternative distance metrics — then sets the server address, collection names, and loads the `all-MiniLM-L6-v2` embedding model. The four `print` statements confirm the active configuration values so every subsequent step can be verified against a known baseline.
+This block imports all required SDK types — including connection pooling, WAL and optimizer configuration, rebuild management types, `OrderBy`, and alternative distance metrics — then sets the server address, collection names, and loads the `all-MiniLM-L6-v2` embedding model. The four `print` statements confirm the active configuration values so every subsequent step can be verified against a known baseline.
 **Expected Output**
 ```text
 VectorAI Server: localhost:6574
@@ -704,64 +702,7 @@ The two deletion modes handle missing IDs differently:
 
 For legal contract management, strict deletion prevents accidental data loss. If a batch delete includes IDs that do not exist — possibly already deleted or mistyped — the entire operation is rejected. This is essential for audit trails and compliance.
 
-### Step 12: Quantization-aware search with SearchParams
-
-When a collection uses quantization (scalar, product, or binary), search can use the compressed vectors for speed and optionally rescore with full-precision vectors for accuracy. The `QuantizationSearchParams` object inside `SearchParams` controls this behavior. The function below runs a clause search with oversampling and rescoring enabled to maximize accuracy. Running this block searches for liability cap provisions and prints the top matching clauses.
-
-```python
-async def quantization_aware_search(query: str, top_k: int = 5):
-    query_vector = embed_text(query)
-
-    params = SearchParams(
-        hnsw_ef=200,
-        exact=False,
-        quantization=QuantizationSearchParams(
-            ignore=False,   # use quantized vectors during initial retrieval
-            rescore=True,   # rescore candidates with full-precision vectors
-            oversampling=2.0,  # retrieve 2x candidates before rescoring
-        ),
-    )
-
-    async with AsyncVectorAIClient(url=SERVER) as client:
-        results = await client.points.search(
-            CLAUSE_COLLECTION,
-            vector=query_vector,
-            limit=top_k,
-            with_payload=True,
-            params=params,
-        ) or []
-
-    return results
-
-results = asyncio.run(quantization_aware_search(
-    "Limitation of damages and liability cap provisions"
-))
-
-print("=== Quantization-Aware Search ===")
-for r in results:
-    print(f"  id={r.id}  score={r.score:.4f}  type={r.payload.get('clause_type')}  risk={r.payload.get('risk_score')}")
-```
-This block encodes the query `"Limitation of damages and liability cap provisions"` and searches the clause collection using a `SearchParams` object that configures quantization-aware retrieval. `ignore=False` allows the initial HNSW scan to use compressed quantized vectors for speed, `oversampling=2.0` doubles the candidate pool to 10 before final ranking, and `rescore=True` re-evaluates the top candidates using full-precision vectors to recover accuracy lost during compression. Each result is printed with its point ID, similarity score, clause type, and numeric risk score from the payload.
-**Expected Output**
-```text
-=== Quantization-Aware Search ===
-  id=1  score=0.8200  type=liability_cap  risk=5.8
-  id=0  score=0.6100  type=indemnification  risk=3.2
-  id=5  score=0.4500  type=sla  risk=3.8
-```
-
-The three `QuantizationSearchParams` settings interact as follows:
-
-| Parameter | Effect |
-|-----------|--------|
-| `ignore=False` | Use quantized vectors during search (fast). |
-| `ignore=True` | Skip quantization, use full-precision vectors. |
-| `rescore=True` | After initial retrieval with quantized vectors, rescore candidates with full-precision vectors. |
-| `oversampling=2.0` | Retrieve 2x candidates before rescoring (higher recall at cost of latency). |
-
-The combination `ignore=False, rescore=True, oversampling=2.0` provides the best accuracy-speed trade-off: fast initial search with quantized vectors, then precise rescoring with original vectors over a 2x candidate pool.
-
-### Step 13: Update specific payload keys with the key parameter
+### Step 12: Update specific payload keys with the key parameter
 
 The `key` parameter on `set_payload` places the new payload data under a specific nested key path rather than merging it at the top level. The code below adds review metadata to three clauses under the key `"review_metadata"`, then retrieves clause 0 to confirm the nested structure. Running this block prints the updated payload keys and the content of the new nested field.
 
@@ -807,7 +748,7 @@ The following JSON shows how the updated payload looks after the write. The revi
 
 This keeps the payload organized and prevents key collisions when multiple systems update the same point.
 
-### Step 14: Connection pooling for production workloads
+### Step 13: Connection pooling for production workloads
 
 `pool_size` on `AsyncVectorAIClient` creates multiple concurrent gRPC connections for high-throughput scenarios. The code below initializes a client with four connections and issues four clause searches in parallel using `asyncio.gather`, distributing the queries across the connection pool. Running this block prints the top results for each of the four queries.
 
@@ -873,7 +814,7 @@ The three client parameters interact as follows:
 
 With `pool_size=4`, four concurrent searches run simultaneously over separate gRPC channels. A single connection would serialize all requests, which is unacceptable for production workloads with high query concurrency.
 
-### Step 15: Advanced rebuild management
+### Step 14: Advanced rebuild management
 
 `trigger_rebuild` with a full configuration object provides fine-grained control over index rebuilds. The code below triggers a rebuild on the clause collection, immediately checks its status with `get_rebuild_task`, and then lists all rebuild tasks for the collection. Running this block prints the task ID, initial state, and a summary of all active tasks.
 
@@ -945,7 +886,7 @@ Once a rebuild is running, three methods are available for monitoring and contro
 
 This is essential for production maintenance windows — trigger a rebuild, monitor progress, and cancel if it runs too long.
 
-### Step 16: Compaction with CompactOptions
+### Step 15: Compaction with CompactOptions
 
 `CompactOptions` provides fine-grained control over collection compaction — merging segments, purging deleted vector tombstones, and reclaiming storage. The code below triggers a compaction on the clause collection with `wait=True` so the call blocks until completion, then retrieves the collection state to confirm it is ready. Running this block prints the task ID, any available stats, and the post-compaction collection state.
 
@@ -977,7 +918,7 @@ Compaction completed. Task: compact-xyz789
 
 Compaction is critical for collections with frequent deletions and updates. Over time, deleted vectors leave tombstones that occupy space and slow searches. Compaction merges small segments into larger ones, purges those tombstones, reclaims disk space, and improves query performance. Setting `wait=True` blocks until compaction finishes, and `wait_timeout=120` sets a maximum wait time in seconds.
 
-### Step 17: Build the contract analysis engine
+### Step 16: Build the contract analysis engine
 
 The analysis engine takes a query clause and a list of retrieved precedent clauses, scores each precedent by risk level and match quality, and returns a structured risk report. This function does not call the database — it operates entirely on the `ScoredPoint` objects returned by earlier search steps. Defining this function produces no output; it is called in step 18 where the full analysis runs.
 
@@ -1056,7 +997,7 @@ def analyze_clauses(query_clause: str, precedents: list[ScoredPoint]) -> dict:
     }
 ```
 
-### Step 18: Run the end-to-end contract analysis
+### Step 17: Run the end-to-end contract analysis
 
 `analyze_new_clause` embeds an incoming clause, searches the clause collection for the top five most similar precedents above a score threshold of 0.3, and passes the results to `analyze_clauses` to produce a risk report. Running this block analyzes two new clauses — a liability limitation clause and a non-compete clause — and prints a formatted risk report for each.
 
