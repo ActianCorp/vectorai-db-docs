@@ -120,14 +120,18 @@ results = await store.asimilarity_search("cat", k=2)
 
 ### Async from documents
 
-Use `afrom_documents` to create a vector store from `Document` objects asynchronously. Document IDs are preserved when set, and you can use `adelete` to remove documents by ID.
+Use `afrom_documents` to create a vector store asynchronously from LangChain `Document` objects. UUID strings, such as `uuid4().hex`, are recommended for `Document.id`; non-negative integers passed as strings are also valid. Arbitrary strings, such as `"doc1"`, are not valid. Omit the ID to have the integration generate a UUID. Supplied IDs are preserved and can be passed to `adelete` to remove those documents later.
 
 ```python
+from uuid import uuid4
+
 from langchain_core.documents import Document
 
+doc_ids = [uuid4().hex, uuid4().hex]
+
 docs = [
-    Document(page_content="foo", metadata={"baz": "bar"}, id="doc1"),
-    Document(page_content="thud", metadata={"bar": "baz"}, id="doc2"),
+    Document(page_content="foo", metadata={"baz": "bar"}, id=doc_ids[0]),
+    Document(page_content="thud", metadata={"bar": "baz"}, id=doc_ids[1]),
 ]
 store = await ActianVectorAIVectorStore.afrom_documents(
     documents=docs,
@@ -138,8 +142,8 @@ store = await ActianVectorAIVectorStore.afrom_documents(
 
 # Search for similar documents and delete by ID.
 results = await store.asimilarity_search("foo", k=1)
-await store.adelete(ids=["doc1"])
-```
+await store.adelete(ids=[doc_ids[0]]) 
+``` 
 
 ## Similarity search
 
